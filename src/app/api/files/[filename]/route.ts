@@ -3,6 +3,7 @@ import path from 'path';
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth } from '@/lib/auth';
 import { getFromR2 } from '@/lib/r2';
+import { getFromSupabaseStorage } from '@/lib/supabase';
 
 const UPLOAD_DIR = process.env.VERCEL
   ? path.join('/tmp', 'projekroom-uploads')
@@ -32,6 +33,16 @@ export async function GET(
       return new NextResponse(new Uint8Array(r2File.body), {
         headers: {
           'Content-Type': r2File.contentType || 'application/octet-stream',
+          'Content-Disposition': `inline; filename="${safe}"`,
+        },
+      });
+    }
+
+    const sbFile = await getFromSupabaseStorage(safe);
+    if (sbFile) {
+      return new NextResponse(new Uint8Array(sbFile.body), {
+        headers: {
+          'Content-Type': sbFile.contentType || 'application/octet-stream',
           'Content-Disposition': `inline; filename="${safe}"`,
         },
       });

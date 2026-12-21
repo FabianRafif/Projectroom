@@ -34,3 +34,44 @@ export function getSupabaseBrowser(): SupabaseClient | null {
   if (!url || !anon) return null;
   return createClient(url, anon);
 }
+
+const STORAGE_BUCKET = 'projekroom-files';
+
+export async function uploadToSupabaseStorage(
+  key: string,
+  body: Buffer,
+  contentType: string
+): Promise<boolean> {
+  const sb = getSupabaseAdmin();
+  if (!sb) return false;
+
+  let { error } = await sb.storage
+    .from(STORAGE_BUCKET)
+    .upload(key, body, { contentType, upsert: true });
+
+  if (error && /bucket/i.test(error.message)) {
+    await sb.storage.createBucket(STORAGE_BUCKET, { public: false });
+    const retry = await sb.storage
+      .from(STORAGE_BUCKET)
+      .upload(key, body, { contentType, upsert: true });
+    error = retry.error;
+  }
+
+  return !error;
+}
+
+export async function getFromSupabaseStorage(
+  key: string
+): Promise<{ body: Buffer; contentType: string } | null> {
+  const sb = getSupabaseAdmin();
+  if (!sb) return null;
+
+  const { data, error } = await sb.storage.from(STORAGE_BUCKET).download(key);
+  if (error || !data) return null;
+
+  const arrayBuffer = await data.arrayBuffer();
+  return {
+    body: Buffer.from(arrayBuffer),
+    contentType: data.type || 'application/octet-stream',
+  };
+}

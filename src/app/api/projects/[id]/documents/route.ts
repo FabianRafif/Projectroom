@@ -5,6 +5,7 @@ import { handleApiError } from '@/lib/api-utils';
 import { canAccessProject, requireAuth, requirePermission } from '@/lib/auth';
 import { createId, mutateDB, pushAuditLog, pushNotification, readDB } from '@/lib/db';
 import { isR2Configured, uploadToR2 } from '@/lib/r2';
+import { uploadToSupabaseStorage } from '@/lib/supabase';
 import { DocumentCategory, RoleCode } from '@/lib/types';
 import { realtimeBus } from '@/lib/realtime';
 
@@ -89,16 +90,23 @@ export async function POST(
     const safeName = `${Date.now()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
     const buffer = Buffer.from(await file.arrayBuffer());
 
-    // Upload to Cloudflare R2 when configured; otherwise save to local disk for testing
-    let storedInR2 = false;
+    // Upload to Cloudflare R2 -> Supabase Storage -> local disk fallback
+    let storedRemotely = false;
     if (isR2Configured()) {
-      storedInR2 = await uploadToR2({
+      storedRemotely = await uploadToR2({
         key: safeName,
         body: buffer,
         contentType: file.type || 'application/octet-stream',
       });
     }
-    if (!storedInR2) {
+    if (!storedRemotely) {
+      storedRemotely = await uploadToSupabaseStorage(
+        safeName,
+        buffer,
+        file.type || 'application/octet-stream'
+      );
+    }
+    if (!storedRemotely) {
       if (!fs.existsSync(UPLOAD_DIR)) {
         fs.mkdirSync(UPLOAD_DIR, { recursive: true });
       }

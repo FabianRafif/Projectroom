@@ -73,6 +73,11 @@ export default function MobileProjectRoomPage() {
 
   const initialTab = (searchParams.get('tab') as TabKey) || 'chat';
   const [activeTab, setActiveTab] = useState<TabKey>(initialTab);
+  const [previewFile, setPreviewFile] = useState<{
+    url: string;
+    name: string;
+    isImage: boolean;
+  } | null>(null);
 
   const [project, setProject] = useState<{
     id: string;
@@ -719,24 +724,34 @@ export default function MobileProjectRoomPage() {
                     {m.attachmentUrl && (
                       /\.(png|jpe?g|webp|gif)$/i.test(m.attachmentName || m.attachmentUrl) ||
                       m.messageType === 'image' ? (
-                        <a
-                          href={m.attachmentUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="block mb-1.5"
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPreviewFile({
+                              url: m.attachmentUrl!,
+                              name: m.attachmentName || 'Gambar',
+                              isImage: true,
+                            })
+                          }
+                          className="block mb-1.5 text-left"
                         >
                           {/* eslint-disable-next-line @next/next/no-img-element */}
                           <img
                             src={m.attachmentUrl}
-                            alt={m.attachmentName || 'Gambar'}
+                            alt=""
                             className="rounded-xl max-h-64 w-auto object-cover border border-black/10"
                           />
-                        </a>
+                        </button>
                       ) : (
-                        <a
-                          href={m.attachmentUrl}
-                          target="_blank"
-                          rel="noreferrer"
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPreviewFile({
+                              url: m.attachmentUrl!,
+                              name: m.attachmentName || 'Dokumen',
+                              isImage: false,
+                            })
+                          }
                           className={`flex items-center gap-2 px-3 py-2 rounded-xl mb-1.5 text-xs font-medium ${
                             isMe
                               ? 'bg-white/15 text-white hover:bg-white/25'
@@ -746,7 +761,7 @@ export default function MobileProjectRoomPage() {
                           <FileText className="w-4 h-4 shrink-0" />
                           <span className="truncate max-w-[200px]">{m.attachmentName || 'Dokumen'}</span>
                           <Download className="w-3.5 h-3.5 shrink-0" />
-                        </a>
+                        </button>
                       )
                     )}
                     {m.content && m.content.trim().length > 0 && (
@@ -1172,15 +1187,20 @@ export default function MobileProjectRoomPage() {
                       {doc.uploaderName} · {formatDateID(doc.createdAt)}
                     </div>
                   </div>
-                  <a
-                    href={doc.fileUrl}
-                    target="_blank"
-                    rel="noreferrer"
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPreviewFile({
+                        url: doc.fileUrl,
+                        name: doc.fileName || doc.title,
+                        isImage: /\.(png|jpe?g|webp|gif)$/i.test(doc.fileName || doc.fileUrl),
+                      })
+                    }
                     className="p-2 rounded-xl border border-[#E5E7EB] text-[#0F766E] hover:bg-[#F4F6F8] shrink-0"
-                    title="Unduh / Preview"
+                    title="Lihat di Aplikasi"
                   >
                     <Download className="w-4 h-4" />
-                  </a>
+                  </button>
                 </div>
               ))}
           </div>
@@ -1574,6 +1594,60 @@ export default function MobileProjectRoomPage() {
                   <Trash2 className="w-3.5 h-3.5" />
                   <span>Hapus Project Ini</span>
                 </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+      {/* IN-APP MEDIA / DOCUMENT VIEWER (WA-style, stays inside app) */}
+      {previewFile && (
+        <div className="fixed inset-0 bg-black/90 z-[80] flex flex-col">
+          <div className="flex items-center justify-between px-4 py-3 bg-black/60 text-white border-b border-white/10">
+            <div className="text-sm font-semibold truncate pr-3">{previewFile.name}</div>
+            <div className="flex items-center gap-2 shrink-0">
+              <a
+                href={previewFile.url}
+                download={previewFile.name}
+                className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white"
+                title="Unduh"
+              >
+                <Download className="w-4 h-4" />
+              </a>
+              <button
+                type="button"
+                onClick={() => setPreviewFile(null)}
+                className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white"
+                title="Tutup"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+          <div className="flex-1 flex items-center justify-center p-3 overflow-auto">
+            {previewFile.isImage ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={previewFile.url}
+                alt=""
+                className="max-h-full max-w-full object-contain rounded-xl"
+              />
+            ) : (
+              <div className="w-full h-full max-w-3xl bg-white rounded-2xl overflow-hidden flex flex-col">
+                <iframe
+                  src={previewFile.url}
+                  title={previewFile.name}
+                  className="w-full flex-1 border-0"
+                />
+                <div className="p-3 bg-[#F8F9FA] border-t border-[#ECEEF2] flex items-center justify-between">
+                  <span className="text-xs text-[#64748B] truncate pr-2">{previewFile.name}</span>
+                  <a
+                    href={previewFile.url}
+                    download={previewFile.name}
+                    className="px-3 py-1.5 rounded-xl bg-[#F26B27] text-white text-xs font-semibold shrink-0"
+                  >
+                    Unduh File
+                  </a>
+                </div>
               </div>
             )}
           </div>
