@@ -102,6 +102,26 @@ export async function GET() {
   }
 }
 
+function normalizeIcalUrl(raw: string): string {
+  let url = raw.trim();
+  if (url.startsWith('webcal://')) {
+    url = 'https://' + url.slice('webcal://'.length);
+  }
+  // If user pasted Google Calendar embed/share URL, convert to public iCal URL
+  if (url.includes('calendar.google.com/calendar/embed') || url.includes('calendar.google.com/calendar/u/')) {
+    try {
+      const parsed = new URL(url);
+      const src = parsed.searchParams.get('src');
+      if (src) {
+        return `https://calendar.google.com/calendar/ical/${encodeURIComponent(src)}/public/basic.ics`;
+      }
+    } catch {
+      // ignore
+    }
+  }
+  return url;
+}
+
 export async function POST(req: NextRequest) {
   try {
     const user = await requireAuth();
@@ -110,31 +130,57 @@ export async function POST(req: NextRequest) {
 
     await initDB();
     const dbBefore = readDB();
-    const icalUrl = providedUrl !== undefined ? providedUrl : (dbBefore.financeSettings.googleCalendarIcalUrl || '');
+    const rawUrl = providedUrl !== undefined ? providedUrl : (dbBefore.financeSettings.googleCalendarIcalUrl || '');
 
-    if (!icalUrl) {
+    if (!rawUrl) {
+      if (providedUrl === undefined) {
+        return NextResponse.json({ syncedCount: 0, totalFound: 0, configured: false });
+      }
       return NextResponse.json(
         { error: 'Link iCal Google Calendar belum diisi.' },
         { status: 400 }
       );
     }
 
+    const icalUrl = normalizeIcalUrl(rawUrl);
+
     if (!icalUrl.startsWith('https://') && !icalUrl.startsWith('http://')) {
       return NextResponse.json(
-        { error: 'Link iCal Google Calendar tidak valid.' },
+        { error: 'Link iCal Google Calendar harus diawali https:// atau webcal://.' },
         { status: 400 }
       );
     }
 
-    const res = await fetch(icalUrl, { cache: 'no-store' });
+    let res: Response;
+    try {
+      res = await fetch(icalUrl, {
+        cache: 'no-store',
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (compatible; ProjekRoom/1.0)',
+          Accept: 'text/calendar, text/plain, */*',
+        },
+      });
+    } catch {
+      return NextResponse.json(
+        { error: 'Tidak dapat menghubungi server Google Calendar. Periksa kembali link iCal Anda.' },
+        { status: 400 }
+      );
+    }
+
     if (!res.ok) {
       return NextResponse.json(
-        { error: `Gagal mengambil data Google Calendar (${res.status}). Pastikan link iCal benar.` },
+        { error: `Gagal mengambil data Google Calendar (HTTP ${res.status}). Gunakan "Alamat rahasia dalam format iCal" yang berakhiran .ics.` },
         { status: 400 }
       );
     }
 
     const icsText = await res.text();
+    if (!icsText.includes('BEGIN:VCALENDAR')) {
+      return NextResponse.json(
+        { error: 'Link tersebut bukan format iCal (.ics). Pastikan Anda menyalin "Alamat rahasia dalam format iCal" dari Setelan Google Calendar.' },
+        { status: 400 }
+      );
+    }
     const parsedEvents = parseIcsEvents(icsText);
 
     const addedMeetings: ProjectMeeting[] = [];
