@@ -3,7 +3,7 @@ import { handleApiError } from '@/lib/api-utils';
 import { canAccessProject, requireAuth } from '@/lib/auth';
 import { createId, mutateDB, pushAuditLog, pushNotification, readDB, refreshDB } from '@/lib/db';
 import { formatDateID } from '@/lib/format';
-import { insertGoogleCalendarEvent } from '@/lib/google-calendar';
+import { deleteGoogleCalendarEvent, insertGoogleCalendarEvent } from '@/lib/google-calendar';
 import { realtimeBus } from '@/lib/realtime';
 
 function buildGoogleCalendarUrl(params: {
@@ -186,6 +186,7 @@ export async function POST(req: NextRequest) {
 export async function DELETE(req: NextRequest) {
   try {
     const user = await requireAuth();
+    await refreshDB();
     const { searchParams } = new URL(req.url);
     const id = searchParams.get('id');
     if (!id) {
@@ -213,10 +214,14 @@ export async function DELETE(req: NextRequest) {
       return target;
     });
 
+    let googleDeleted = false;
     if (removed) {
+      if (removed.googleEventId) {
+        googleDeleted = await deleteGoogleCalendarEvent(removed.googleEventId);
+      }
       realtimeBus.emit('meetings:updated', { deletedId: id, projectId: removed.projectId });
     }
-    return NextResponse.json({ ok: true });
+    return NextResponse.json({ ok: true, googleDeleted });
   } catch (err) {
     return handleApiError(err);
   }

@@ -194,3 +194,21 @@ export async function listGoogleCalendarEvents(): Promise<
   const data = (await res.json()) as { items?: GoogleCalendarApiEvent[] };
   return data.items || [];
 }
+
+export async function deleteGoogleCalendarEvent(
+  eventId: string
+): Promise<boolean> {
+  if (!eventId) return false;
+  const token = await getValidGoogleAccessToken();
+  if (!token) return false;
+
+  const res = await fetch(
+    `https://www.googleapis.com/calendar/v3/calendars/primary/events/${encodeURIComponent(eventId)}`,
+    {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` },
+    }
+  );
+
+  return res.ok || res.status === 404 || res.status === 410;
+}
