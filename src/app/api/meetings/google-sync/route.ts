@@ -3,6 +3,7 @@ import { handleApiError } from '@/lib/api-utils';
 import { requireAuth } from '@/lib/auth';
 import { createId, initDB, mutateDB, pushNotification, readDB } from '@/lib/db';
 import { formatDateID } from '@/lib/format';
+import { listGoogleCalendarEvents } from '@/lib/google-calendar';
 import { realtimeBus } from '@/lib/realtime';
 import { ProjectMeeting } from '@/lib/types';
 
@@ -95,6 +96,8 @@ export async function GET() {
     await initDB();
     const db = readDB();
     return NextResponse.json({
+      connected: Boolean(db.financeSettings.googleTokens?.accessToken),
+      email: db.financeSettings.googleTokens?.email || null,
       icalUrl: db.financeSettings.googleCalendarIcalUrl || '',
     });
   } catch (err) {
@@ -130,6 +133,78 @@ export async function POST(req: NextRequest) {
 
     await initDB();
     const dbBefore = readDB();
+
+    // 1. Prefer Google Calendar OAuth API v3 when connected
+    if (providedUrl === undefined && dbBefore.financeSettings.googleTokens?.accessToken) {
+      const apiEvents = await listGoogleCalendarEvents();
+      if (apiEvents) {
+        const addedMeetings: ProjectMeeting[] = [];
+        await mutateDB((db) => {
+          if (!Array.isArray(db.meetings)) db.meetings = [];
+          const defaultProject = db.projects[0];
+          const projectId = defaultProject?.id || 'general';
+          const projectName = defaultProject?.name || 'Google Calendar';
+
+          for (const ev of apiEvents) {
+            if (!ev.id || !ev.summary) continue;
+            const exists = db.meetings.some(
+              (m) => m.googleEventId === ev.id || m.externalUid === ev.id
+            );
+            if (exists) continue;
+
+            const rawStart = ev.start?.dateTime || ev.start?.date || '';
+            const rawEnd = ev.end?.dateTime || ev.end?.date || rawStart;
+            const meetingDate = rawStart.slice(0, 10) || new Date().toISOString().slice(0, 10);
+            const startTime = rawStart.includes('T') ? rawStart.slice(11, 16) : '09:00';
+            const endTime = rawEnd.includes('T') ? rawEnd.slice(11, 16) : '10:00';
+
+            const newMeeting: ProjectMeeting = {
+              id: createId('mtg'),
+              googleEventId: ev.id,
+              projectId,
+              projectName,
+              title: ev.summary,
+              description: ev.description,
+              meetingDate,
+              startTime,
+              endTime,
+              locationOrLink: ev.location || 'Google Calendar',
+              googleCalendarUrl: ev.htmlLink || 'https://calendar.google.com',
+              attendeeIds: [user.id],
+              createdBy: user.id,
+              createdByName: 'Google Calendar',
+              createdAt: new Date().toISOString(),
+            };
+            db.meetings.push(newMeeting);
+            addedMeetings.push(newMeeting);
+
+            for (const u of db.users.filter((usr) => usr.isActive)) {
+              pushNotification(db, {
+                userId: u.id,
+                projectId,
+                type: 'meeting_scheduled',
+                title: `Acara Google Calendar: ${ev.summary}`,
+                message: `${formatDateID(meetingDate)} (${startTime}–${endTime} WIB)`,
+                linkUrl: '/mobile/meetings',
+              });
+            }
+          }
+        });
+
+        for (const m of addedMeetings) {
+          realtimeBus.emit('meetings:updated', m);
+          realtimeBus.emit('notifications:updated', { type: 'meeting_scheduled', meeting: m });
+        }
+
+        return NextResponse.json({
+          syncedCount: addedMeetings.length,
+          totalFound: apiEvents.length,
+          addedMeetings,
+          mode: 'oauth',
+        });
+      }
+    }
+
     const rawUrl = providedUrl !== undefined ? providedUrl : (dbBefore.financeSettings.googleCalendarIcalUrl || '');
 
     if (!rawUrl) {

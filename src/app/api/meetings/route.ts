@@ -3,6 +3,7 @@ import { handleApiError } from '@/lib/api-utils';
 import { canAccessProject, requireAuth } from '@/lib/auth';
 import { createId, mutateDB, pushAuditLog, pushNotification, readDB } from '@/lib/db';
 import { formatDateID } from '@/lib/format';
+import { insertGoogleCalendarEvent } from '@/lib/google-calendar';
 import { realtimeBus } from '@/lib/realtime';
 
 function buildGoogleCalendarUrl(params: {
@@ -74,19 +75,32 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Akses project ditolak.' }, { status: 403 });
     }
 
+    const dbSnap = readDB();
+    const projSnap = dbSnap.projects.find((p) => p.id === projectId);
+    const createdGoogleEvent = await insertGoogleCalendarEvent({
+      summary: `[${projSnap?.name || 'ProjekRoom'}] ${title}`,
+      description,
+      location: locationOrLink,
+      meetingDate,
+      startTime,
+      endTime,
+    });
+
     const meeting = await mutateDB((db) => {
       if (!Array.isArray(db.meetings)) db.meetings = [];
       const project = db.projects.find((p) => p.id === projectId);
       if (!project) throw new Error('Project tidak ditemukan.');
 
-      const googleCalendarUrl = buildGoogleCalendarUrl({
-        title: `[${project.name}] ${title}`,
-        meetingDate,
-        startTime,
-        endTime,
-        description,
-        locationOrLink,
-      });
+      const googleCalendarUrl =
+        createdGoogleEvent?.htmlLink ||
+        buildGoogleCalendarUrl({
+          title: `[${project.name}] ${title}`,
+          meetingDate,
+          startTime,
+          endTime,
+          description,
+          locationOrLink,
+        });
 
       const members = db.projectMembers.filter((pm) => pm.projectId === projectId);
       const attendeeIds = members.map((m) => m.userId);
@@ -94,6 +108,7 @@ export async function POST(req: NextRequest) {
 
       const newMeeting = {
         id: createId('mtg'),
+        googleEventId: createdGoogleEvent?.id,
         projectId,
         projectName: project.name,
         title,

@@ -379,16 +379,25 @@ export interface AuditLog {
   createdAt: string;
 }
 
+export interface GoogleTokens {
+  accessToken: string;
+  refreshToken?: string;
+  expiryDate: number;
+  email?: string;
+}
+
 export interface FinanceSettings {
   ownerApprovalThreshold: number;
   budgetWarningPercent: number;
   googleCalendarIcalUrl?: string;
+  googleTokens?: GoogleTokens;
   updatedAt: string;
 }
 
 export interface ProjectMeeting {
   id: string;
   externalUid?: string;
+  googleEventId?: string;
   projectId: string;
   projectName: string;
   title: string;
