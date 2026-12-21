@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Bell, CheckCheck } from 'lucide-react';
+import { Bell, CheckCheck, Trash2 } from 'lucide-react';
 import { useAuth } from '@/components/AuthProvider';
 import { formatTimeShort } from '@/lib/format';
 import { AppNotification } from '@/lib/types';
@@ -36,22 +36,39 @@ export default function MobileNotificationsPage() {
     await load();
   }
 
+  async function clearAll() {
+    if (!window.confirm('Bersihkan semua data notifikasi?')) return;
+    await fetch('/api/notifications', { method: 'DELETE' });
+    setItems([]);
+  }
+
   return (
     <div className="px-4 pt-5 pb-6 space-y-4">
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-2">
         <div>
           <h1 className="text-xl font-bold text-[#0F172A]">Notifikasi</h1>
           <p className="text-xs text-[#64748B]">Pembaruan aktivitas project realtime</p>
         </div>
-        {items.some((n) => !n.isRead) && (
-          <button
-            onClick={markAllRead}
-            className="px-3 py-1.5 rounded-xl bg-white border border-[#ECEEF2] text-xs font-medium text-[#F26B27] flex items-center gap-1"
-          >
-            <CheckCheck className="w-3.5 h-3.5" />
-            <span>Tandai dibaca</span>
-          </button>
-        )}
+        <div className="flex items-center gap-1.5">
+          {items.some((n) => !n.isRead) && (
+            <button
+              onClick={markAllRead}
+              className="px-3 py-1.5 rounded-xl bg-white border border-[#ECEEF2] text-xs font-medium text-[#F26B27] flex items-center gap-1"
+            >
+              <CheckCheck className="w-3.5 h-3.5" />
+              <span>Tandai dibaca</span>
+            </button>
+          )}
+          {items.length > 0 && (
+            <button
+              onClick={clearAll}
+              className="px-3 py-1.5 rounded-xl bg-white border border-red-200 hover:bg-red-50 text-xs font-medium text-red-600 flex items-center gap-1"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Bersihkan</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {items.length === 0 ? (

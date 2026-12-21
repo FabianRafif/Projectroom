@@ -1,11 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { handleApiError } from '@/lib/api-utils';
 import { requireAuth } from '@/lib/auth';
-import { mutateDB, readDB } from '@/lib/db';
+import { mutateDB, readDB, refreshDB } from '@/lib/db';
 
 export async function GET() {
   try {
     const user = await requireAuth();
+    await refreshDB();
     const db = readDB();
     const notifications = db.notifications
       .filter((n) => n.userId === user.id)
@@ -34,6 +35,18 @@ export async function PATCH(req: NextRequest) {
       }
     });
 
+    return NextResponse.json({ ok: true });
+  } catch (err) {
+    return handleApiError(err);
+  }
+}
+
+export async function DELETE() {
+  try {
+    const user = await requireAuth();
+    await mutateDB((db) => {
+      db.notifications = db.notifications.filter((n) => n.userId !== user.id);
+    });
     return NextResponse.json({ ok: true });
   } catch (err) {
     return handleApiError(err);

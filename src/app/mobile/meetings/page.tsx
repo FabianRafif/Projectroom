@@ -206,36 +206,53 @@ export default function MeetingsPage() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             {googleConnected ? (
-              <button
-                type="button"
-                disabled={syncingIcal}
-                onClick={async () => {
-                  setSyncingIcal(true);
-                  setSyncStatus('');
-                  try {
-                    const res = await fetch('/api/meetings/google-sync', {
-                      method: 'POST',
-                      headers: { 'Content-Type': 'application/json' },
-                      body: JSON.stringify({}),
-                    });
-                    const d = await res.json();
-                    setSyncStatus(
-                      d.syncedCount > 0
-                        ? `${d.syncedCount} jadwal baru dari Google Calendar masuk!`
-                        : `Semua jadwal sudah sinkron (${d.totalFound || 0} acara).`
-                    );
-                    await load();
-                  } finally {
-                    setSyncingIcal(false);
-                  }
-                }}
-                className="px-4 py-2 rounded-xl bg-[#111827] hover:bg-black text-white text-xs font-semibold inline-flex items-center gap-1.5"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${syncingIcal ? 'animate-spin' : ''}`} />
-                <span>{syncingIcal ? 'Menyinkronkan...' : 'Sinkronkan Google Calendar'}</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  disabled={syncingIcal}
+                  onClick={async () => {
+                    setSyncingIcal(true);
+                    setSyncStatus('');
+                    try {
+                      const res = await fetch('/api/meetings/google-sync', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({}),
+                      });
+                      const d = await res.json();
+                      setSyncStatus(
+                        d.syncedCount > 0
+                          ? `${d.syncedCount} jadwal baru dari Google Calendar masuk!`
+                          : `Semua jadwal sudah sinkron (${d.totalFound || 0} acara).`
+                      );
+                      await load();
+                    } finally {
+                      setSyncingIcal(false);
+                    }
+                  }}
+                  className="px-4 py-2 rounded-xl bg-[#111827] hover:bg-black text-white text-xs font-semibold inline-flex items-center gap-1.5"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${syncingIcal ? 'animate-spin' : ''}`} />
+                  <span>{syncingIcal ? 'Menyinkronkan...' : 'Sinkronkan Google Calendar'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (!window.confirm('Putuskan / logout akun Google Calendar dari ProjekRoom?')) return;
+                    const res = await fetch('/api/google/auth', { method: 'DELETE' });
+                    if (res.ok) {
+                      setGoogleConnected(false);
+                      setGoogleEmail(null);
+                      setSyncStatus('Akun Google Calendar telah diputuskan (logout).');
+                    }
+                  }}
+                  className="px-3.5 py-2 rounded-xl bg-white border border-red-200 hover:bg-red-50 text-red-600 text-xs font-semibold"
+                >
+                  Logout Google
+                </button>
+              </>
             ) : (
               <a
                 href="/api/google/auth"
