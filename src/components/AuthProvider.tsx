@@ -1,6 +1,8 @@
 'use client';
 
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
+import { LocalNotifications } from '@capacitor/local-notifications';
 import { Calendar, X } from 'lucide-react';
 import { formatDateID } from '@/lib/format';
 import { getSupabaseBrowser } from '@/lib/supabase';
@@ -41,6 +43,56 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [lastEvent, setLastEvent] = useState<RealtimeEvent | null>(null);
   const [toast, setToast] = useState<LiveToast | null>(null);
+  const notifiedIdsRef = useRef<Set<string>>(new Set());
+
+  const triggerMeetingAlert = useCallback((m: Partial<ProjectMeeting>) => {
+    if (!m || !m.id || !m.title || !m.meetingDate) return;
+    if (notifiedIdsRef.current.has(m.id)) return;
+    notifiedIdsRef.current.add(m.id);
+
+    const dateText = formatDateID(m.meetingDate);
+    setToast({
+      id: m.id,
+      title: `Jadwal: ${m.title}`,
+      subtitle: `${m.projectName || 'Google Calendar'} · ${m.startTime}–${m.endTime} WIB`,
+      dateLabel: dateText,
+      googleCalendarUrl: m.googleCalendarUrl,
+    });
+
+    if (typeof window !== 'undefined' && Capacitor.isNativePlatform()) {
+      const numericId = Math.abs(
+        m.id.split('').reduce((acc, ch) => ((acc << 5) - acc + ch.charCodeAt(0)) | 0, 0)
+      ) || Math.floor(Date.now() % 1000000);
+      LocalNotifications.schedule({
+        notifications: [
+          {
+            id: numericId,
+            title: `Jadwal Baru: ${m.title}`,
+            body: `${dateText} (${m.startTime}–${m.endTime} WIB)`,
+            channelId: 'projekroom_alerts',
+            smallIcon: 'ic_launcher',
+          },
+        ],
+      }).catch(() => {});
+    } else if (
+      typeof window !== 'undefined' &&
+      'Notification' in window &&
+      Notification.permission === 'granted'
+    ) {
+      try {
+        new Notification(`Jadwal Baru: ${m.title}`, {
+          body: `${dateText} (${m.startTime}–${m.endTime} WIB)`,
+          icon: '/icon.svg',
+        });
+      } catch {
+        // ignore
+      }
+    }
+
+    setTimeout(() => {
+      setToast((prev) => (prev?.id === m.id ? null : prev));
+    }, 8000);
+  }, []);
 
   const refreshUser = useCallback(async () => {
     try {
@@ -64,6 +116,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!user) return;
+
+    if (typeof window !== 'undefined' && Capacitor.isNativePlatform()) {
+      LocalNotifications.requestPermissions().catch(() => {});
+      LocalNotifications.createChannel({
+        id: 'projekroom_alerts',
+        name: 'Jadwal & Notifikasi ProjekRoom',
+        description: 'Notifikasi jadwal meeting dan Google Calendar realtime',
+        importance: 5,
+        visibility: 1,
+      }).catch(() => {});
+    }
+
     const es = new EventSource('/api/realtime');
     es.onmessage = (e) => {
       try {
@@ -73,29 +137,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
           if (parsed.channel === 'meetings:updated') {
             const m = parsed.payload as Partial<ProjectMeeting> | undefined;
-            if (m && m.id && m.title && m.meetingDate) {
-              const dateText = formatDateID(m.meetingDate);
-              setToast({
-                id: m.id,
-                title: `Jadwal: ${m.title}`,
-                subtitle: `${m.projectName || 'Google Calendar'} · ${m.startTime}–${m.endTime} WIB`,
-                dateLabel: dateText,
-                googleCalendarUrl: m.googleCalendarUrl,
-              });
-              if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
-                try {
-                  new Notification(`Jadwal Baru: ${m.title}`, {
-                    body: `${dateText} (${m.startTime}–${m.endTime} WIB)`,
-                    icon: '/icon.svg',
-                  });
-                } catch {
-                  // ignore
-                }
-              }
-              setTimeout(() => {
-                setToast((prev) => (prev?.id === m.id ? null : prev));
-              }, 8000);
-            }
+            if (m) triggerMeetingAlert(m);
           }
         }
       } catch {
@@ -121,23 +163,43 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           .subscribe()
       : null;
 
-    // Background Google Calendar auto-sync every 25s if user configured an iCal link
-    const syncTimer = setInterval(() => {
+    const runGoogleSync = () => {
       fetch('/api/meetings/google-sync', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({}),
-      }).catch(() => {});
-    }, 25000);
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((sd: { syncedCount?: number; meetings?: ProjectMeeting[] } | null) => {
+          if (sd?.syncedCount && sd.syncedCount > 0 && Array.isArray(sd.meetings)) {
+            sd.meetings.forEach((m) => triggerMeetingAlert(m));
+            setLastEvent({
+              channel: 'meetings:updated',
+              payload: sd.meetings[0],
+              timestamp: new Date().toISOString(),
+            });
+          }
+        })
+        .catch(() => {});
+    };
+
+    // Sync immediately on login, when app returns to foreground, and every 25s
+    runGoogleSync();
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') runGoogleSync();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    const syncTimer = setInterval(runGoogleSync, 25000);
 
     return () => {
       es.close();
       clearInterval(syncTimer);
+      document.removeEventListener('visibilitychange', onVisibility);
       if (channel && supabase) {
         supabase.removeChannel(channel);
       }
     };
-  }, [user]);
+  }, [user, triggerMeetingAlert]);
 
   const logout = useCallback(async () => {
     await fetch('/api/auth/logout', { method: 'POST' });
