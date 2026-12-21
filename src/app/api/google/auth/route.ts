@@ -10,8 +10,15 @@ const STATE_SECRET = new TextEncoder().encode(
 );
 
 export async function GET(req: NextRequest) {
+  const url = new URL(req.url);
+  const fromApp = url.searchParams.get('app') === '1';
+  const modeJson = url.searchParams.get('mode') === 'json';
+
   const user = await getCurrentUser();
   if (!user) {
+    if (modeJson) {
+      return NextResponse.json({ error: 'Silakan login terlebih dahulu.' }, { status: 401 });
+    }
     return NextResponse.redirect(new URL('/', req.url));
   }
   if (!isGoogleOAuthConfigured()) {
@@ -20,13 +27,16 @@ export async function GET(req: NextRequest) {
       { status: 500 }
     );
   }
-  const state = await new SignJWT({ uid: user.id })
+  const state = await new SignJWT({ uid: user.id, fromApp })
     .setProtectedHeader({ alg: 'HS256' })
     .setExpirationTime('15m')
     .sign(STATE_SECRET);
 
-  const origin = new URL(req.url).origin;
+  const origin = url.origin;
   const authUrl = getGoogleAuthUrl(origin, state);
+  if (modeJson) {
+    return NextResponse.json({ url: authUrl });
+  }
   return NextResponse.redirect(authUrl);
 }
 

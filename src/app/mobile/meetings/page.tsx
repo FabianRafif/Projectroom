@@ -1,6 +1,8 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
+import { Browser } from '@capacitor/browser';
+import { Capacitor } from '@capacitor/core';
 import { Bell, Calendar, ChevronLeft, ChevronRight, Clock, ExternalLink, MapPin, Plus, RefreshCw, Trash2, X } from 'lucide-react';
 import { useAuth } from '@/components/AuthProvider';
 import { formatDateID } from '@/lib/format';
@@ -135,7 +137,7 @@ export default function MeetingsPage() {
         )
       );
 
-      if (openGoogleCalendar && created.googleCalendarUrl) {
+      if (openGoogleCalendar && !googleConnected && !Capacitor.isNativePlatform() && created.googleCalendarUrl) {
         window.open(created.googleCalendarUrl, '_blank', 'noopener,noreferrer');
       }
 
@@ -254,13 +256,28 @@ export default function MeetingsPage() {
                 </button>
               </>
             ) : (
-              <a
-                href="/api/google/auth"
+              <button
+                type="button"
+                onClick={async () => {
+                  if (Capacitor.isNativePlatform()) {
+                    try {
+                      const res = await fetch('/api/google/auth?app=1&mode=json', { cache: 'no-store' });
+                      const d = await res.json();
+                      if (res.ok && d.url) {
+                        await Browser.open({ url: d.url });
+                        return;
+                      }
+                    } catch {
+                      // fallback below
+                    }
+                  }
+                  window.location.href = '/api/google/auth';
+                }}
                 className="px-4 py-2 rounded-xl bg-[#111827] hover:bg-black text-white text-xs font-semibold inline-flex items-center gap-1.5"
               >
                 <Calendar className="w-3.5 h-3.5 text-[#F26B27]" />
                 <span>Hubungkan Akun Google Calendar</span>
-              </a>
+              </button>
             )}
           </div>
         </div>

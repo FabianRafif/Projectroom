@@ -1,6 +1,8 @@
 'use client';
 
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { App } from '@capacitor/app';
+import { Browser } from '@capacitor/browser';
 import { Capacitor } from '@capacitor/core';
 import { LocalNotifications } from '@capacitor/local-notifications';
 import { Calendar, X } from 'lucide-react';
@@ -128,6 +130,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }).catch(() => {});
     }
 
+    let urlHandle: { remove: () => Promise<void> } | null = null;
+    if (typeof window !== 'undefined' && Capacitor.isNativePlatform()) {
+      App.addListener('appUrlOpen', ({ url }) => {
+        if (url && url.startsWith('projekroom://')) {
+          Browser.close().catch(() => {});
+          const target = url.replace('projekroom://', '/mobile/');
+          window.location.href = target;
+        }
+      })
+        .then((h) => {
+          urlHandle = h;
+        })
+        .catch(() => {});
+    }
+
     const es = new EventSource('/api/realtime');
     es.onmessage = (e) => {
       try {
@@ -195,6 +212,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       es.close();
       clearInterval(syncTimer);
       document.removeEventListener('visibilitychange', onVisibility);
+      if (urlHandle) urlHandle.remove().catch(() => {});
       if (channel && supabase) {
         supabase.removeChannel(channel);
       }
