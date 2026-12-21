@@ -132,16 +132,32 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
 
     let urlHandle: { remove: () => Promise<void> } | null = null;
+    let backHandle: { remove: () => Promise<void> } | null = null;
     if (typeof window !== 'undefined' && Capacitor.isNativePlatform()) {
       App.addListener('appUrlOpen', ({ url }) => {
         if (url && url.startsWith('projekroom://')) {
           Browser.close().catch(() => {});
           const target = url.replace('projekroom://', '/mobile/');
-          window.location.href = target;
+          window.location.replace(target);
         }
       })
         .then((h) => {
           urlHandle = h;
+        })
+        .catch(() => {});
+
+      App.addListener('backButton', ({ canGoBack }) => {
+        const path = window.location.pathname;
+        if (path === '/mobile' || path === '/finance' || path === '/') {
+          App.minimizeApp().catch(() => {});
+        } else if (canGoBack && window.history.length > 1) {
+          window.history.back();
+        } else {
+          window.location.replace(user.role === 'finance' ? '/finance' : '/mobile');
+        }
+      })
+        .then((h) => {
+          backHandle = h;
         })
         .catch(() => {});
     }
@@ -221,6 +237,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       clearInterval(syncTimer);
       document.removeEventListener('visibilitychange', onVisibility);
       if (urlHandle) urlHandle.remove().catch(() => {});
+      if (backHandle) backHandle.remove().catch(() => {});
       if (channel && supabase) {
         supabase.removeChannel(channel);
       }

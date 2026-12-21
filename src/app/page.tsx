@@ -1,8 +1,9 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Lock, Mail, ArrowRight, ShieldCheck } from 'lucide-react';
+import { useAuth } from '@/components/AuthProvider';
 
 const DEMO_ACCOUNTS = [
   { label: 'Owner', name: 'Adi Pratama', email: 'adi@projekroom.id', target: 'Project + Finance Web' },
@@ -15,10 +16,17 @@ const DEMO_ACCOUNTS = [
 
 export default function LoginPage() {
   const router = useRouter();
+  const { user, loading, refreshUser } = useAuth();
   const [email, setEmail] = useState('adi@projekroom.id');
   const [password, setPassword] = useState('projekroom123');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (!loading && user) {
+      router.replace(user.role === 'finance' ? '/finance' : '/mobile');
+    }
+  }, [loading, user, router]);
 
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault();
@@ -37,10 +45,11 @@ export default function LoginPage() {
         return;
       }
 
+      await refreshUser();
       if (data.user.role === 'finance') {
-        router.push('/finance');
+        router.replace('/finance');
       } else {
-        router.push('/mobile');
+        router.replace('/mobile');
       }
     } catch {
       setError('Tidak dapat terhubung ke server.');
