@@ -1,0 +1,324 @@
+'use client';
+
+import React, { useCallback, useEffect, useState } from 'react';
+import { Calendar, Clock, ExternalLink, MapPin, Plus, Trash2, X } from 'lucide-react';
+import { useAuth } from '@/components/AuthProvider';
+import { formatDateID } from '@/lib/format';
+import { ProjectMeeting } from '@/lib/types';
+
+export default function MeetingsPage() {
+  const { user, lastEvent } = useAuth();
+  const [meetings, setMeetings] = useState<ProjectMeeting[]>([]);
+  const [projects, setProjects] = useState<Array<{ id: string; name: string }>>([]);
+  const [loading, setLoading] = useState(true);
+  const [showModal, setShowModal] = useState(false);
+
+  const [projectId, setProjectId] = useState('');
+  const [title, setTitle] = useState('');
+  const [meetingDate, setMeetingDate] = useState(new Date().toISOString().slice(0, 10));
+  const [startTime, setStartTime] = useState('09:00');
+  const [endTime, setEndTime] = useState('10:00');
+  const [locationOrLink, setLocationOrLink] = useState('https://meet.google.com/');
+  const [description, setDescription] = useState('');
+  const [openGoogleCalendar, setOpenGoogleCalendar] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
+
+  const load = useCallback(async () => {
+    try {
+      const [mtgRes, projRes] = await Promise.all([
+        fetch('/api/meetings', { cache: 'no-store' }),
+        fetch('/api/projects', { cache: 'no-store' }),
+      ]);
+      if (mtgRes.ok) {
+        const md = await mtgRes.json();
+        setMeetings(md.meetings || []);
+      }
+      if (projRes.ok) {
+        const pd = await projRes.json();
+        setProjects(pd.projects || []);
+        if (pd.projects?.length && !projectId) {
+          setProjectId(pd.projects[0].id);
+        }
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, [projectId]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  // Realtime zero-lag update when meetings:updated arrives
+  useEffect(() => {
+    if (lastEvent?.channel === 'meetings:updated') {
+      load();
+    }
+  }, [lastEvent, load]);
+
+  async function handleCreate(e: React.FormEvent) {
+    e.preventDefault();
+    setError('');
+    setSubmitting(true);
+    try {
+      const res = await fetch('/api/meetings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          projectId,
+          title,
+          meetingDate,
+          startTime,
+          endTime,
+          locationOrLink,
+          description,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || 'Gagal menjadwalkan meeting.');
+        return;
+      }
+
+      const created = data.meeting as ProjectMeeting;
+      // Immediately prepend/sort into local list without waiting
+      setMeetings((prev) =>
+        [...prev.filter((x) => x.id !== created.id), created].sort((a, b) =>
+          `${a.meetingDate}T${a.startTime}`.localeCompare(`${b.meetingDate}T${b.startTime}`)
+        )
+      );
+
+      if (openGoogleCalendar && created.googleCalendarUrl) {
+        window.open(created.googleCalendarUrl, '_blank', 'noopener,noreferrer');
+      }
+
+      setTitle('');
+      setDescription('');
+      setShowModal(false);
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleDelete(id: string) {
+    if (!window.confirm('Batalkan jadwal meeting ini?')) return;
+    const res = await fetch(`/api/meetings?id=${id}`, { method: 'DELETE' });
+    if (res.ok) {
+      setMeetings((prev) => prev.filter((m) => m.id !== id));
+    }
+  }
+
+  return (
+    <div className="px-4 md:px-6 pt-5 pb-6 space-y-5">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-[#111827]">Jadwal Meeting & Google Calendar</h1>
+          <p className="text-xs text-[#6B7280] mt-0.5">
+            Jadwalkan meeting proyek dan kirim notifikasi realtime langsung ke tim tanpa refresh.
+          </p>
+        </div>
+        <button
+          onClick={() => setShowModal(true)}
+          className="px-4 py-2.5 rounded-full bg-[#F26B27] hover:bg-[#D95B1C] text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm shrink-0"
+        >
+          <Plus className="w-4 h-4" />
+          <span>Jadwalkan Meeting</span>
+        </button>
+      </div>
+
+      {loading ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+          {[1, 2].map((i) => (
+            <div key={i} className="h-36 bg-white rounded-2xl border border-[#ECEEF2] animate-pulse" />
+          ))}
+        </div>
+      ) : meetings.length === 0 ? (
+        <div className="bg-white border border-[#ECEEF2] rounded-2xl p-10 text-center">
+          <Calendar className="w-8 h-8 text-[#F26B27] mx-auto mb-2" />
+          <p className="text-sm font-bold text-[#111827]">Belum ada jadwal meeting</p>
+          <p className="text-xs text-[#6B7280] mt-1">
+            Klik <strong>Jadwalkan Meeting</strong> untuk menambahkan jadwal ke Google Calendar dan memberi notifikasi realtime ke tim.
+          </p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
+          {meetings.map((m) => (
+            <div
+              key={m.id}
+              className="bg-white border border-[#ECEEF2] rounded-2xl p-4 flex flex-col justify-between gap-3"
+            >
+              <div className="space-y-2">
+                <div className="flex items-start justify-between gap-2">
+                  <span className="px-2.5 py-0.5 rounded-full bg-[#FFF3EC] text-[#F26B27] text-[11px] font-semibold">
+                    {m.projectName}
+                  </span>
+                  {(user?.role === 'owner' || user?.role === 'pm' || m.createdBy === user?.id) && (
+                    <button
+                      onClick={() => handleDelete(m.id)}
+                      className="p-1 rounded-lg text-[#6B7280] hover:text-red-600 hover:bg-red-50"
+                      title="Hapus Jadwal"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+
+                <h2 className="text-base font-bold text-[#111827]">{m.title}</h2>
+
+                <div className="space-y-1 text-xs text-[#6B7280]">
+                  <div className="flex items-center gap-1.5 text-[#111827] font-semibold">
+                    <Calendar className="w-3.5 h-3.5 text-[#F26B27]" />
+                    <span>{formatDateID(m.meetingDate)}</span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <Clock className="w-3.5 h-3.5 text-[#6B7280]" />
+                    <span>
+                      {m.startTime} – {m.endTime} WIB
+                    </span>
+                  </div>
+                  {m.locationOrLink && (
+                    <div className="flex items-center gap-1.5 truncate">
+                      <MapPin className="w-3.5 h-3.5 text-[#6B7280] shrink-0" />
+                      <span className="truncate">{m.locationOrLink}</span>
+                    </div>
+                  )}
+                </div>
+
+                {m.description && (
+                  <p className="text-xs text-[#6B7280] line-clamp-2">{m.description}</p>
+                )}
+              </div>
+
+              <div className="pt-3 border-t border-[#ECEEF2] flex items-center justify-between gap-2">
+                <span className="text-[11px] text-[#6B7280]">Oleh {m.createdByName}</span>
+                <a
+                  href={m.googleCalendarUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="px-3 py-1.5 rounded-full bg-[#111827] hover:bg-black text-white text-[11px] font-semibold inline-flex items-center gap-1"
+                >
+                  <span>Google Calendar</span>
+                  <ExternalLink className="w-3 h-3" />
+                </a>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Modal Tambah Jadwal Meeting */}
+      {showModal && (
+        <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
+          <div className="w-full max-w-md bg-white rounded-2xl p-6 border border-[#ECEEF2]">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-base font-bold text-[#111827]">
+                Jadwalkan Meeting (Google Calendar)
+              </h3>
+              <button onClick={() => setShowModal(false)}>
+                <X className="w-5 h-5 text-[#6B7280]" />
+              </button>
+            </div>
+            <form onSubmit={handleCreate} className="space-y-3">
+              <div>
+                <label className="block text-xs font-medium mb-1">Project</label>
+                <select
+                  value={projectId}
+                  onChange={(e) => setProjectId(e.target.value)}
+                  className="w-full px-3 py-2 text-sm rounded-xl border border-[#ECEEF2] bg-white"
+                >
+                  {projects.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-medium mb-1">Judul Meeting</label>
+                <input
+                  type="text"
+                  required
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  placeholder="Contoh: Koordinasi Progress Minggu 2"
+                  className="w-full px-3.5 py-2 text-sm rounded-xl border border-[#ECEEF2]"
+                />
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                <div>
+                  <label className="block text-xs font-medium mb-1">Tanggal</label>
+                  <input
+                    type="date"
+                    required
+                    value={meetingDate}
+                    onChange={(e) => setMeetingDate(e.target.value)}
+                    className="w-full px-2.5 py-2 text-xs rounded-xl border border-[#ECEEF2]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium mb-1">Mulai</label>
+                  <input
+                    type="time"
+                    required
+                    value={startTime}
+                    onChange={(e) => setStartTime(e.target.value)}
+                    className="w-full px-2.5 py-2 text-xs rounded-xl border border-[#ECEEF2]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium mb-1">Selesai</label>
+                  <input
+                    type="time"
+                    required
+                    value={endTime}
+                    onChange={(e) => setEndTime(e.target.value)}
+                    className="w-full px-2.5 py-2 text-xs rounded-xl border border-[#ECEEF2]"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-medium mb-1">Lokasi / Link Google Meet</label>
+                <input
+                  type="text"
+                  value={locationOrLink}
+                  onChange={(e) => setLocationOrLink(e.target.value)}
+                  placeholder="https://meet.google.com/..."
+                  className="w-full px-3.5 py-2 text-sm rounded-xl border border-[#ECEEF2]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium mb-1">Agenda / Catatan</label>
+                <textarea
+                  rows={2}
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  placeholder="Pembahasan material & target minggu depan..."
+                  className="w-full px-3.5 py-2 text-sm rounded-xl border border-[#ECEEF2]"
+                />
+              </div>
+              <label className="flex items-center gap-2 text-xs text-[#111827]">
+                <input
+                  type="checkbox"
+                  checked={openGoogleCalendar}
+                  onChange={(e) => setOpenGoogleCalendar(e.target.checked)}
+                />
+                <span>Langsung buka Google Calendar setelah disimpan</span>
+              </label>
+              {error && (
+                <div className="p-2.5 rounded-xl bg-red-50 text-xs text-red-700">{error}</div>
+              )}
+              <button
+                type="submit"
+                disabled={submitting}
+                className="w-full py-2.5 rounded-xl bg-[#F26B27] hover:bg-[#D95B1C] text-white font-semibold text-sm disabled:opacity-60"
+              >
+                {submitting ? 'Menyimpan...' : 'Simpan & Kirim Notifikasi Realtime'}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
