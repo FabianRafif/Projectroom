@@ -74,13 +74,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           if (parsed.channel === 'meetings:updated') {
             const m = parsed.payload as Partial<ProjectMeeting> | undefined;
             if (m && m.id && m.title && m.meetingDate) {
+              const dateText = formatDateID(m.meetingDate);
               setToast({
                 id: m.id,
-                title: `Meeting Dijadwalkan: ${m.title}`,
-                subtitle: `${m.projectName || 'Project'} · ${m.startTime}–${m.endTime} WIB`,
-                dateLabel: formatDateID(m.meetingDate),
+                title: `Jadwal: ${m.title}`,
+                subtitle: `${m.projectName || 'Google Calendar'} · ${m.startTime}–${m.endTime} WIB`,
+                dateLabel: dateText,
                 googleCalendarUrl: m.googleCalendarUrl,
               });
+              if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
+                try {
+                  new Notification(`Jadwal Baru: ${m.title}`, {
+                    body: `${dateText} (${m.startTime}–${m.endTime} WIB)`,
+                    icon: '/icon.svg',
+                  });
+                } catch {
+                  // ignore
+                }
+              }
               setTimeout(() => {
                 setToast((prev) => (prev?.id === m.id ? null : prev));
               }, 8000);
@@ -110,8 +121,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           .subscribe()
       : null;
 
+    // Background Google Calendar auto-sync every 25s if user configured an iCal link
+    const syncTimer = setInterval(() => {
+      fetch('/api/meetings/google-sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      }).catch(() => {});
+    }, 25000);
+
     return () => {
       es.close();
+      clearInterval(syncTimer);
       if (channel && supabase) {
         supabase.removeChannel(channel);
       }

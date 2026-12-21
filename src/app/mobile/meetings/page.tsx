@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { Calendar, Clock, ExternalLink, MapPin, Plus, Trash2, X } from 'lucide-react';
+import { Bell, Calendar, Clock, ExternalLink, MapPin, Plus, RefreshCw, Trash2, X } from 'lucide-react';
 import { useAuth } from '@/components/AuthProvider';
 import { formatDateID } from '@/lib/format';
 import { ProjectMeeting } from '@/lib/types';
@@ -23,6 +23,56 @@ export default function MeetingsPage() {
   const [openGoogleCalendar, setOpenGoogleCalendar] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+
+  // Google Calendar iCal two-way sync state
+  const [icalUrl, setIcalUrl] = useState('');
+  const [syncingIcal, setSyncingIcal] = useState(false);
+  const [syncStatus, setSyncStatus] = useState('');
+  const [notifPerm, setNotifPerm] = useState<string>('default');
+
+  useEffect(() => {
+    if (typeof window !== 'undefined' && 'Notification' in window) {
+      setNotifPerm(Notification.permission);
+    }
+    fetch('/api/meetings/google-sync', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.icalUrl) setIcalUrl(d.icalUrl);
+      })
+      .catch(() => {});
+  }, []);
+
+  async function handleEnableNotif() {
+    if (typeof window === 'undefined' || !('Notification' in window)) return;
+    const perm = await Notification.requestPermission();
+    setNotifPerm(perm);
+  }
+
+  async function handleSyncGoogleCalendar(e: React.FormEvent) {
+    e.preventDefault();
+    setSyncStatus('');
+    setSyncingIcal(true);
+    try {
+      const res = await fetch('/api/meetings/google-sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ icalUrl }),
+      });
+      const d = await res.json();
+      if (!res.ok) {
+        setSyncStatus(d.error || 'Gagal menyinkronkan Google Calendar.');
+        return;
+      }
+      setSyncStatus(
+        d.syncedCount > 0
+          ? `${d.syncedCount} jadwal baru dari Google Calendar berhasil masuk!`
+          : `Terhubung (${d.totalFound} acara ditemukan, semua sudah sinkron).`
+      );
+      await load();
+    } finally {
+      setSyncingIcal(false);
+    }
+  }
 
   const load = useCallback(async () => {
     try {
@@ -118,14 +168,63 @@ export default function MeetingsPage() {
             Jadwalkan meeting proyek dan kirim notifikasi realtime langsung ke tim tanpa refresh.
           </p>
         </div>
-        <button
-          onClick={() => setShowModal(true)}
-          className="px-4 py-2.5 rounded-full bg-[#F26B27] hover:bg-[#D95B1C] text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm shrink-0"
-        >
-          <Plus className="w-4 h-4" />
-          <span>Jadwalkan Meeting</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {notifPerm !== 'granted' && (
+            <button
+              type="button"
+              onClick={handleEnableNotif}
+              className="px-3.5 py-2.5 rounded-full bg-white border border-[#ECEEF2] hover:bg-[#F8F9FA] text-[#111827] text-xs font-semibold inline-flex items-center gap-1.5 shrink-0"
+            >
+              <Bell className="w-4 h-4 text-[#F26B27]" />
+              <span>Aktifkan Notif HP/Web</span>
+            </button>
+          )}
+          <button
+            onClick={() => setShowModal(true)}
+            className="px-4 py-2.5 rounded-full bg-[#F26B27] hover:bg-[#D95B1C] text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm shrink-0"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Jadwalkan Meeting</span>
+          </button>
+        </div>
       </div>
+
+      {/* Google Calendar Two-Way Sync Card */}
+      <form
+        onSubmit={handleSyncGoogleCalendar}
+        className="bg-white border border-[#ECEEF2] rounded-2xl p-4 space-y-2.5"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <div className="text-xs font-bold text-[#111827]">
+              Sinkronisasi Otomatis dari Google Calendar (Masuk Realtime)
+            </div>
+            <div className="text-[11px] text-[#6B7280]">
+              Tempel <strong>Secret address in iCal format</strong> dari Google Calendar agar acara baru (mis. Acara Keluarga) otomatis masuk & muncul notifnya tanpa refresh.
+            </div>
+          </div>
+        </div>
+        <div className="flex flex-col sm:flex-row gap-2">
+          <input
+            type="url"
+            value={icalUrl}
+            onChange={(e) => setIcalUrl(e.target.value)}
+            placeholder="https://calendar.google.com/calendar/ical/.../basic.ics"
+            className="flex-1 px-3.5 py-2 text-xs rounded-xl border border-[#ECEEF2] bg-[#F8F9FA] focus:bg-white focus:outline-none focus:border-[#F26B27]"
+          />
+          <button
+            type="submit"
+            disabled={syncingIcal}
+            className="px-4 py-2 rounded-xl bg-[#111827] hover:bg-black text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 shrink-0 disabled:opacity-60"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${syncingIcal ? 'animate-spin' : ''}`} />
+            <span>{syncingIcal ? 'Menyinkronkan...' : 'Simpan & Sinkronkan'}</span>
+          </button>
+        </div>
+        {syncStatus && (
+          <div className="text-xs font-medium text-[#F26B27]">{syncStatus}</div>
+        )}
+      </form>
 
       {loading ? (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">

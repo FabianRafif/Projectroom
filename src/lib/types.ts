@@ -382,11 +382,13 @@ export interface AuditLog {
 export interface FinanceSettings {
   ownerApprovalThreshold: number;
   budgetWarningPercent: number;
+  googleCalendarIcalUrl?: string;
   updatedAt: string;
 }
 
 export interface ProjectMeeting {
   id: string;
+  externalUid?: string;
   projectId: string;
   projectName: string;
   title: string;
