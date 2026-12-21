@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { handleApiError } from '@/lib/api-utils';
 import { requireAuth } from '@/lib/auth';
-import { createId, initDB, mutateDB, pushNotification, readDB } from '@/lib/db';
+import { createId, mutateDB, pushNotification, readDB, refreshDB } from '@/lib/db';
 import { formatDateID } from '@/lib/format';
 import { listGoogleCalendarEvents } from '@/lib/google-calendar';
 import { realtimeBus } from '@/lib/realtime';
@@ -93,7 +93,7 @@ function parseIcsEvents(icsText: string): ParsedIcsEvent[] {
 export async function GET() {
   try {
     await requireAuth();
-    await initDB();
+    await refreshDB();
     const db = readDB();
     return NextResponse.json({
       connected: Boolean(db.financeSettings.googleTokens?.accessToken),
@@ -131,7 +131,7 @@ export async function POST(req: NextRequest) {
     const body = await req.json().catch(() => ({}));
     const providedUrl = body?.icalUrl !== undefined ? String(body.icalUrl).trim() : undefined;
 
-    await initDB();
+    await refreshDB();
     const dbBefore = readDB();
 
     // 1. Prefer Google Calendar OAuth API v3 when connected

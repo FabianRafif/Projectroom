@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { handleApiError } from '@/lib/api-utils';
 import { canAccessProject, requireAuth } from '@/lib/auth';
-import { createId, mutateDB, pushAuditLog, pushNotification, readDB } from '@/lib/db';
+import { createId, mutateDB, pushAuditLog, pushNotification, readDB, refreshDB } from '@/lib/db';
 import { formatDateID } from '@/lib/format';
 import { insertGoogleCalendarEvent } from '@/lib/google-calendar';
 import { realtimeBus } from '@/lib/realtime';
@@ -31,6 +31,7 @@ function buildGoogleCalendarUrl(params: {
 export async function GET(req: NextRequest) {
   try {
     const user = await requireAuth();
+    await refreshDB();
     const db = readDB();
     const { searchParams } = new URL(req.url);
     const projectId = searchParams.get('projectId') || '';

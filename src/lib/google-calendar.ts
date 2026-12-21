@@ -1,4 +1,4 @@
-import { initDB, mutateDB, readDB } from './db';
+import { initDB, mutateDB, readDB, refreshDB } from './db';
 import { GoogleTokens } from './types';
 
 const SCOPES = [
@@ -12,7 +12,7 @@ export function isGoogleOAuthConfigured(): boolean {
   );
 }
 
-export function getGoogleAuthUrl(origin: string): string {
+export function getGoogleAuthUrl(origin: string, state?: string): string {
   const params = new URLSearchParams({
     client_id: process.env.GOOGLE_OAUTH_CLIENT_ID!,
     redirect_uri: `${origin}/api/google/callback`,
@@ -21,6 +21,7 @@ export function getGoogleAuthUrl(origin: string): string {
     access_type: 'offline',
     prompt: 'select_account consent',
   });
+  if (state) params.set('state', state);
   return `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`;
 }
 
@@ -74,7 +75,7 @@ export async function exchangeCodeForTokens(
 
 export async function getValidGoogleAccessToken(): Promise<string | null> {
   if (!isGoogleOAuthConfigured()) return null;
-  await initDB();
+  await refreshDB();
   const db = readDB();
   const tokens = db.financeSettings.googleTokens;
   if (!tokens?.accessToken) return null;

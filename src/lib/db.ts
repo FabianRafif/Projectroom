@@ -1044,6 +1044,20 @@ function readLocalFileOrSeed(): ProjekRoomDB {
   }
 }
 
+export async function refreshDB(): Promise<void> {
+  await initDB();
+  if (isSupabaseConfigured()) {
+    try {
+      const sb = await loadFromSupabase();
+      if (sb) {
+        globalForDb.__projekroomCache = sb;
+      }
+    } catch (err) {
+      console.warn('Supabase refresh warning:', err);
+    }
+  }
+}
+
 export function readDB(): ProjekRoomDB {
   if (globalForDb.__projekroomCache) {
     return globalForDb.__projekroomCache;

@@ -170,12 +170,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         body: JSON.stringify({}),
       })
         .then((r) => (r.ok ? r.json() : null))
-        .then((sd: { syncedCount?: number; meetings?: ProjectMeeting[] } | null) => {
-          if (sd?.syncedCount && sd.syncedCount > 0 && Array.isArray(sd.meetings)) {
-            sd.meetings.forEach((m) => triggerMeetingAlert(m));
+        .then((sd: { syncedCount?: number; addedMeetings?: ProjectMeeting[] } | null) => {
+          if (sd?.syncedCount && sd.syncedCount > 0 && Array.isArray(sd.addedMeetings)) {
+            sd.addedMeetings.forEach((m) => triggerMeetingAlert(m));
             setLastEvent({
               channel: 'meetings:updated',
-              payload: sd.meetings[0],
+              payload: sd.addedMeetings[0],
               timestamp: new Date().toISOString(),
             });
           }
