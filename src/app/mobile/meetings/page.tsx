@@ -36,6 +36,28 @@ export default function MeetingsPage() {
   const [syncStatus, setSyncStatus] = useState('');
   const [notifPerm, setNotifPerm] = useState<string>('default');
 
+  const load = useCallback(async () => {
+    try {
+      const [mtgRes, projRes] = await Promise.all([
+        fetch('/api/meetings', { cache: 'no-store' }),
+        fetch('/api/projects', { cache: 'no-store' }),
+      ]);
+      if (mtgRes.ok) {
+        const md = await mtgRes.json();
+        setMeetings(md.meetings || []);
+      }
+      if (projRes.ok) {
+        const pd = await projRes.json();
+        setProjects(pd.projects || []);
+        if (pd.projects?.length && !projectId) {
+          setProjectId(pd.projects[0].id);
+        }
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, [projectId]);
+
   useEffect(() => {
     if (typeof window !== 'undefined' && 'Notification' in window) {
       setNotifPerm(Notification.permission);
@@ -69,28 +91,6 @@ export default function MeetingsPage() {
     const perm = await Notification.requestPermission();
     setNotifPerm(perm);
   }
-
-  const load = useCallback(async () => {
-    try {
-      const [mtgRes, projRes] = await Promise.all([
-        fetch('/api/meetings', { cache: 'no-store' }),
-        fetch('/api/projects', { cache: 'no-store' }),
-      ]);
-      if (mtgRes.ok) {
-        const md = await mtgRes.json();
-        setMeetings(md.meetings || []);
-      }
-      if (projRes.ok) {
-        const pd = await projRes.json();
-        setProjects(pd.projects || []);
-        if (pd.projects?.length && !projectId) {
-          setProjectId(pd.projects[0].id);
-        }
-      }
-    } finally {
-      setLoading(false);
-    }
-  }, [projectId]);
 
   useEffect(() => {
     load();
