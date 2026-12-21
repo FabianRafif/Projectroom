@@ -30,6 +30,7 @@ interface AuthContextValue {
   refreshUser: () => Promise<void>;
   logout: () => Promise<void>;
   lastEvent: RealtimeEvent | null;
+  triggerMeetingAlert: (m: Partial<ProjectMeeting>) => void;
 }
 
 const AuthContext = createContext<AuthContextValue>({
@@ -38,6 +39,7 @@ const AuthContext = createContext<AuthContextValue>({
   refreshUser: async () => {},
   logout: async () => {},
   lastEvent: null,
+  triggerMeetingAlert: () => {},
 });
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
@@ -69,10 +71,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         notifications: [
           {
             id: numericId,
-            title: `Jadwal Baru: ${m.title}`,
-            body: `${dateText} (${m.startTime}–${m.endTime} WIB)`,
+            title: `Agenda Meeting: ${m.title}`,
+            body: `${dateText} · Pukul ${m.startTime}–${m.endTime} WIB (${m.projectName || 'ProjekRoom'})`,
             channelId: 'projekroom_alerts',
-            smallIcon: 'ic_launcher',
           },
         ],
       }).catch(() => {});
@@ -82,8 +83,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       Notification.permission === 'granted'
     ) {
       try {
-        new Notification(`Jadwal Baru: ${m.title}`, {
-          body: `${dateText} (${m.startTime}–${m.endTime} WIB)`,
+        new Notification(`Agenda Meeting: ${m.title}`, {
+          body: `${dateText} · Pukul ${m.startTime}–${m.endTime} WIB (${m.projectName || 'ProjekRoom'})`,
           icon: '/icon.svg',
         });
       } catch {
@@ -169,7 +170,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             'postgres_changes',
             { event: '*', schema: 'public', table: 'projekroom_collections' },
             (payload) => {
-              const key = (payload.new as { key?: string })?.key || 'sync';
+              const row = payload.new as { key?: string; data?: unknown } | undefined;
+              const key = row?.key || 'sync';
+              if (key === 'meetings' && Array.isArray(row?.data) && row.data.length > 0) {
+                const latest = row.data[row.data.length - 1] as Partial<ProjectMeeting>;
+                if (latest?.createdAt && Date.now() - new Date(latest.createdAt).getTime() < 60000) {
+                  triggerMeetingAlert(latest);
+                }
+              }
               setLastEvent({
                 channel: `supabase:${key}`,
                 payload: payload.new,
@@ -226,7 +234,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   return (
-    <AuthContext.Provider value={{ user, loading, refreshUser, logout, lastEvent }}>
+    <AuthContext.Provider value={{ user, loading, refreshUser, logout, lastEvent, triggerMeetingAlert }}>
       {children}
       {toast && (
         <div className="fixed top-4 right-4 z-[70] w-80 max-w-[calc(100vw-2rem)] bg-white border border-[#ECEEF2] rounded-2xl shadow-lg p-3.5 flex items-start gap-3">

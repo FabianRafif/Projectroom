@@ -9,7 +9,7 @@ import { formatDateID } from '@/lib/format';
 import { ProjectMeeting } from '@/lib/types';
 
 export default function MeetingsPage() {
-  const { user, lastEvent } = useAuth();
+  const { user, lastEvent, triggerMeetingAlert } = useAuth();
   const [meetings, setMeetings] = useState<ProjectMeeting[]>([]);
   const [projects, setProjects] = useState<Array<{ id: string; name: string }>>([]);
   const [loading, setLoading] = useState(true);
@@ -136,6 +136,7 @@ export default function MeetingsPage() {
           `${a.meetingDate}T${a.startTime}`.localeCompare(`${b.meetingDate}T${b.startTime}`)
         )
       );
+      triggerMeetingAlert(created);
 
       if (openGoogleCalendar && !googleConnected && !Capacitor.isNativePlatform() && created.googleCalendarUrl) {
         window.open(created.googleCalendarUrl, '_blank', 'noopener,noreferrer');
@@ -224,6 +225,9 @@ export default function MeetingsPage() {
                         body: JSON.stringify({}),
                       });
                       const d = await res.json();
+                      if (Array.isArray(d.addedMeetings)) {
+                        d.addedMeetings.forEach((m: ProjectMeeting) => triggerMeetingAlert(m));
+                      }
                       setSyncStatus(
                         d.syncedCount > 0
                           ? `${d.syncedCount} jadwal baru dari Google Calendar masuk!`
