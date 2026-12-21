@@ -103,6 +103,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (res.ok) {
         const data = await res.json();
         setUser(data.user);
+        return;
+      }
+      // If access token expired, silently exchange refresh token via /api/auth/refresh
+      const refreshRes = await fetch('/api/auth/refresh', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      if (refreshRes.ok) {
+        const rData = await refreshRes.json();
+        setUser(rData.user);
       } else {
         setUser(null);
       }
@@ -231,10 +242,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
     document.addEventListener('visibilitychange', onVisibility);
     const syncTimer = setInterval(runGoogleSync, 25000);
+    const refreshTimer = setInterval(() => {
+      fetch('/api/auth/refresh', { method: 'POST' }).catch(() => {});
+    }, 45 * 60 * 1000);
 
     return () => {
       es.close();
       clearInterval(syncTimer);
+      clearInterval(refreshTimer);
       document.removeEventListener('visibilitychange', onVisibility);
       if (urlHandle) urlHandle.remove().catch(() => {});
       if (backHandle) backHandle.remove().catch(() => {});
