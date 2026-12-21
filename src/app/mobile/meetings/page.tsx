@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { Bell, Calendar, Clock, ExternalLink, MapPin, Plus, RefreshCw, Trash2, X } from 'lucide-react';
+import { Bell, Calendar, ChevronLeft, ChevronRight, Clock, ExternalLink, MapPin, Plus, RefreshCw, Trash2, X } from 'lucide-react';
 import { useAuth } from '@/components/AuthProvider';
 import { formatDateID } from '@/lib/format';
 import { ProjectMeeting } from '@/lib/types';
@@ -20,7 +20,12 @@ export default function MeetingsPage() {
   const [endTime, setEndTime] = useState('10:00');
   const [locationOrLink, setLocationOrLink] = useState('https://meet.google.com/');
   const [description, setDescription] = useState('');
-  const [openGoogleCalendar, setOpenGoogleCalendar] = useState(true);
+  const [openGoogleCalendar, setOpenGoogleCalendar] = useState(false);
+  const [calMonth, setCalMonth] = useState(() => {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), 1);
+  });
+  const [selectedDate, setSelectedDate] = useState<string>('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
@@ -226,6 +231,110 @@ export default function MeetingsPage() {
         )}
       </form>
 
+      {/* Interactive Built-in Monthly Calendar (click any date to filter or add schedule directly) */}
+      {(() => {
+        const year = calMonth.getFullYear();
+        const month = calMonth.getMonth();
+        const firstDayOfWeek = new Date(year, month, 1).getDay(); // 0=Sun
+        const daysInMonth = new Date(year, month + 1, 0).getDate();
+        const monthLabel = new Intl.DateTimeFormat('id-ID', {
+          month: 'long',
+          year: 'numeric',
+        }).format(calMonth);
+        const cells: Array<number | null> = [
+          ...Array(firstDayOfWeek).fill(null),
+          ...Array.from({ length: daysInMonth }, (_, i) => i + 1),
+        ];
+        const todayStr = new Date().toISOString().slice(0, 10);
+
+        return (
+          <div className="bg-white border border-[#ECEEF2] rounded-2xl p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setCalMonth(new Date(year, month - 1, 1))}
+                  className="p-1.5 rounded-lg border border-[#ECEEF2] hover:bg-[#F8F9FA]"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+                <span className="text-sm font-bold text-[#111827] capitalize">{monthLabel}</span>
+                <button
+                  type="button"
+                  onClick={() => setCalMonth(new Date(year, month + 1, 1))}
+                  className="p-1.5 rounded-lg border border-[#ECEEF2] hover:bg-[#F8F9FA]"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </div>
+              {selectedDate && (
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMeetingDate(selectedDate);
+                      setShowModal(true);
+                    }}
+                    className="px-3 py-1 rounded-full bg-[#F26B27] text-white text-[11px] font-semibold"
+                  >
+                    + Jadwal {formatDateID(selectedDate)}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedDate('')}
+                    className="text-[11px] text-[#6B7280] hover:text-[#111827]"
+                  >
+                    Semua
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <div className="grid grid-cols-7 gap-1 text-center text-[11px] font-semibold text-[#6B7280]">
+              {['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'].map((d) => (
+                <div key={d} className="py-1">{d}</div>
+              ))}
+            </div>
+            <div className="grid grid-cols-7 gap-1">
+              {cells.map((day, idx) => {
+                if (!day) return <div key={`empty-${idx}`} className="h-10" />;
+                const dateStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+                const dayMeetings = meetings.filter((m) => m.meetingDate === dateStr);
+                const isSelected = selectedDate === dateStr;
+                const isToday = todayStr === dateStr;
+
+                return (
+                  <button
+                    key={dateStr}
+                    type="button"
+                    onClick={() => {
+                      setSelectedDate(isSelected ? '' : dateStr);
+                      setMeetingDate(dateStr);
+                    }}
+                    className={`h-10 rounded-xl flex flex-col items-center justify-center text-xs font-semibold relative transition-colors ${
+                      isSelected
+                        ? 'bg-[#F26B27] text-white'
+                        : isToday
+                        ? 'bg-[#FFF3EC] text-[#F26B27] border border-[#F26B27]/40'
+                        : 'hover:bg-[#F8F9FA] text-[#111827]'
+                    }`}
+                  >
+                    <span>{day}</span>
+                    {dayMeetings.length > 0 && (
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full mt-0.5 ${
+                          isSelected ? 'bg-white' : 'bg-[#F26B27]'
+                        }`}
+                      />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        );
+      })()}
+
       {loading ? (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
           {[1, 2].map((i) => (
@@ -242,7 +351,9 @@ export default function MeetingsPage() {
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
-          {meetings.map((m) => (
+          {meetings
+            .filter((m) => !selectedDate || m.meetingDate === selectedDate)
+            .map((m) => (
             <div
               key={m.id}
               className="bg-white border border-[#ECEEF2] rounded-2xl p-4 flex flex-col justify-between gap-3"
